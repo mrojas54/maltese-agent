@@ -1,0 +1,30 @@
+[
+  {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "read-1",
+        "name": "sh",
+        "input": {
+          "cmd": "cat note.txt"
+        }
+      }
+    ]
+  },
+  {
+    "expectedToolResult": {
+      "type": "tool_result",
+      "tool_use_id": "read-1",
+      "content": "The meeting is at 19:00 in the library.\n",
+      "is_error": false
+    },
+    "stop_reason": "end_turn",
+    "content": [
+      {
+        "type": "text",
+        "text": "The meeting is at 19:00 in the library."
+      }
+    ]
+  }
+]
