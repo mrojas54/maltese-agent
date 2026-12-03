@@ -8,6 +8,10 @@ on:
   pull_request:
     branches: [main]
 
+# Every job only reads the repo (checkout); none uses GITHUB_TOKEN to write.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   read-aloud:
     name: Read-aloud (Python ${{ matrix.python-version }} + FFmpeg)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -36,11 +40,11 @@ jobs:
 
   shellcheck:
     name: ShellCheck (tracked *.sh)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
-      # shellcheck ships on ubuntu-latest, so no install step. Lints every
+      # shellcheck ships on ubuntu-26.04, so no install step. Lints every
       # tracked shell script; a new script is covered without editing this.
       # Silence a finding in the script itself (`# shellcheck disable=SCxxxx`
       # plus a reason), as check-planted-defects.sh does, not here.
@@ -51,7 +55,7 @@ jobs:
 
   rust:
     name: Rust (fmt + clippy + test)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -77,7 +81,7 @@ jobs:
       # taiki-e/install-action (~1s), same rationale as the ast-grep install
       # below — `cargo install cargo-audit` would add ~3min of compile.
       - name: Install cargo-audit
-        uses: taiki-e/install-action@v2.90.3
+        uses: taiki-e/install-action@v2.90.8
         with:
           tool: cargo-audit
 
@@ -98,7 +102,7 @@ jobs:
       # ast-grep is required by fs_search_ast tests. Use the prebuilt binary
       # from taiki-e/install-action (~1s) rather than `cargo install` (~3min).
       - name: Install ast-grep
-        uses: taiki-e/install-action@v2.90.3
+        uses: taiki-e/install-action@v2.90.8
         with:
           tool: ast-grep
 
@@ -122,7 +126,7 @@ jobs:
 
   typescript:
     name: TypeScript (falcon-detective build + test)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -148,7 +152,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: falcon-detective/package-lock.json
 
@@ -220,7 +224,7 @@ jobs:
 
   tutorial-runner:
     name: Tutorial runner (harness-talk/runner)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     env:
       CARGO_TERM_COLOR: always
     defaults:
@@ -257,7 +261,7 @@ jobs:
     # Keep the women-in-rust/ prefix: the main ruleset requires the check
     # "Tutorial (women-in-rust/demo00 verify)" by this exact name.
     name: Tutorial (women-in-rust/${{ matrix.demo }} verify)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -299,7 +303,7 @@ jobs:
 
   baby-harness:
     name: Baby harness (harness-talk/baby-harness)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     env:
       CARGO_TERM_COLOR: always
     defaults:
@@ -330,15 +334,58 @@ jobs:
       - name: cargo test
         run: cargo test
 
+  baby-agent:
+    name: Baby agent (harness-talk/baby-agent)
+    runs-on: ubuntu-26.04
+    env:
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        working-directory: harness-talk/baby-agent
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read pinned toolchain from rust-toolchain.toml
+        id: toolchain
+        working-directory: .
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: harness-talk/baby-agent -> target
+
+      - name: cargo fmt --check
+        run: cargo fmt -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --locked
+
+      - name: Build the whole-main stage checkpoint
+        run: cargo build --locked --bin baby-agent-stage
+
+      # cargo test also checks that the default entry is still unfinished.
+      - name: Offline shell rehearsal without credentials
+        run: env -u ANTHROPIC_API_KEY -u ANTHROPIC_MODEL cargo run --locked --bin baby-agent-complete -- --replay
+
   trailmark:
     name: Trailmark (falcon-mcp links)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
       # Pinned: links.toml needs Trailmark 0.5+, and a new parser can change
-      # which node IDs exist. ubuntu-latest ships Python 3.12 (Trailmark's
-      # minimum) and pipx.
+      # which node IDs exist. ubuntu-26.04 ships Python 3.14 (Trailmark
+      # needs 3.12 or newer) and pipx.
       - name: Install Trailmark
         run: pipx install trailmark==0.6.0
 
